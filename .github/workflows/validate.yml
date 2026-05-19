@@ -1,0 +1,79 @@
+name: Validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  kustomize-build:
+    name: kustomize build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find overlays
+        id: find
+        run: |
+          mapfile -t overlays < <(find apps -type f -path '*/overlays/*/kustomization.yaml' -printf '%h\n' | sort -u)
+          if [ "${#overlays[@]}" -eq 0 ]; then
+            echo "No overlays found"; exit 0
+          fi
+          printf 'overlay=%s\n' "${overlays[@]}"
+          {
+            echo "overlays<<EOF"
+            printf '%s\n' "${overlays[@]}"
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
+      - name: kustomize build each overlay
+        run: |
+          set -euo pipefail
+          fail=0
+          while IFS= read -r overlay; do
+            [ -z "$overlay" ] && continue
+            echo "::group::kustomize build $overlay"
+            if ! kubectl kustomize "$overlay" > "/tmp/$(basename "$overlay").yaml"; then
+              echo "::error file=$overlay::kustomize build failed"
+              fail=1
+            fi
+            echo "::endgroup::"
+          done <<< "${{ steps.find.outputs.overlays }}"
+          exit "$fail"
+
+      - name: Install kubeconform
+        run: |
+          curl -fsSL -o /tmp/kubeconform.tgz \
+            https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
+          tar -xzf /tmp/kubeconform.tgz -C /usr/local/bin kubeconform
+
+      - name: Validate built manifests against Kubernetes schemas
+        run: |
+          set -euo pipefail
+          fail=0
+          for f in /tmp/*.yaml; do
+            echo "::group::kubeconform $f"
+            kubeconform -strict -summary -ignore-missing-schemas "$f" || fail=1
+            echo "::endgroup::"
+          done
+          exit "$fail"
+
+  yamllint:
+    name: yamllint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --user yamllint
+      - run: yamllint -d "{extends: default, rules: {line-length: {max: 160}, document-start: disable}}" apps .github
+
+  markdownlint:
+    name: markdownlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DavidAnson/markdownlint-cli2-action@v16
+        with:
+          globs: "**/*.md"

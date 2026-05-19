@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: olivia-rodrigo
+  labels:
+    app: olivia-rodrigo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: olivia-rodrigo
+  template:
+    metadata:
+      labels:
+        app: olivia-rodrigo
+    spec:
+      containers:
+        - name: app
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
