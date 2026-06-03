@@ -1,0 +1,60 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: olivia-rodrigo2
+  namespace: openshift-gitops
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: olivia-rodrigo2 static site — push to main triggers image build, manifest bump, ArgoCD sync
+  sourceRepos:
+    - https://github.com/samuelonimuz/olivia-rodrigo2.git
+  destinations:
+    - namespace: olivia-rodrigo2
+      server: '*'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: olivia-rodrigo2
+  namespace: openshift-gitops
+spec:
+  goTemplate: true
+  goTemplateOptions:
+    - missingkey=error
+  generators:
+    - clusters:
+        selector:
+          matchLabels:
+            name: sandbox1
+        values:
+          gitTargetRevision: main
+  template:
+    metadata:
+      name: 'olivia-rodrigo2-{{ .name }}'
+      labels:
+        app.kubernetes.io/name: olivia-rodrigo2
+        app.kubernetes.io/managed-by: argocd
+    spec:
+      project: olivia-rodrigo2
+      source:
+        repoURL: https://github.com/samuelonimuz/olivia-rodrigo2.git
+        targetRevision: '{{ .values.gitTargetRevision }}'
+        path: 'overlays/{{ .name }}'
+      destination:
+        server: '{{ .server }}'
+        namespace: olivia-rodrigo2
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - FailOnSharedResource=true
