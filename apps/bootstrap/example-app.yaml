@@ -1,22 +1,60 @@
+---
 apiVersion: argoproj.io/v1alpha1
-kind: Application
+kind: AppProject
 metadata:
   name: example-app
   namespace: openshift-gitops
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
-  source:
-    repoURL: https://github.com/samuelonimuz/argocd.git
-    targetRevision: main
-    path: apps/example-app/overlays/sandbox1
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: example-app
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
+  description: Example demo application — workload repo split from definitions
+  sourceRepos:
+    - https://github.com/samuelonimuz/example-app.git
+  destinations:
+    - namespace: example-app
+      server: '*'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: example-app
+  namespace: openshift-gitops
+spec:
+  goTemplate: true
+  goTemplateOptions:
+    - missingkey=error
+  generators:
+    - clusters:
+        selector:
+          matchLabels:
+            name: sandbox1
+        values:
+          gitTargetRevision: main
+  template:
+    metadata:
+      name: 'example-app-{{ .name }}'
+      labels:
+        app.kubernetes.io/name: example-app
+        app.kubernetes.io/managed-by: argocd
+    spec:
+      project: example-app
+      source:
+        repoURL: https://github.com/samuelonimuz/example-app.git
+        targetRevision: '{{ .values.gitTargetRevision }}'
+        path: 'overlays/{{ .name }}'
+      destination:
+        server: '{{ .server }}'
+        namespace: example-app
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - FailOnSharedResource=true
